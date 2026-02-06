@@ -1,15 +1,12 @@
 import { REST, Routes, Collection } from 'discord.js';
-import type { ChatInputCommandInteraction, SlashCommandBuilder, SlashCommandSubcommandsOnlyBuilder } from 'discord.js';
+import type { ChatInputCommandInteraction, SlashCommandBuilder, SlashCommandSubcommandsOnlyBuilder, SlashCommandOptionsOnlyBuilder } from 'discord.js';
 import { config } from '../config.js';
 
 import * as playerCommand from './player.js';
-import * as matchCommand from './match.js';
 import * as rankingCommand from './ranking.js';
-import * as itemCommand from './item.js';
-import * as characterCommand from './character.js';
 
 export interface Command {
-  data: SlashCommandBuilder | SlashCommandSubcommandsOnlyBuilder;
+  data: SlashCommandBuilder | SlashCommandSubcommandsOnlyBuilder | SlashCommandOptionsOnlyBuilder;
   execute: (interaction: ChatInputCommandInteraction) => Promise<void>;
 }
 
@@ -18,10 +15,7 @@ export const commands = new Collection<string, Command>();
 // Register all commands
 const commandModules: Command[] = [
   playerCommand,
-  matchCommand,
   rankingCommand,
-  itemCommand,
-  characterCommand,
 ];
 
 for (const command of commandModules) {

@@ -6,9 +6,6 @@ import type {
   PlayerMatches,
   MatchDetail,
   RankingResponse,
-  ItemSearchResponse,
-  BattleItem,
-  CharacterListResponse,
 } from '../types/cyphers.js';
 
 export class CyphersAPI {
@@ -21,6 +18,24 @@ export class CyphersAPI {
         apikey: config.neople.apiKey,
       },
     });
+
+    this.client.interceptors.request.use((req) => {
+      const params = { ...req.params };
+      delete params.apikey;
+      console.log(`[API] ${req.method?.toUpperCase()} ${req.baseURL}${req.url}`, params);
+      return req;
+    });
+
+    this.client.interceptors.response.use(
+      (res) => {
+        console.log(`[API] ${res.status} ${res.config.url}`, JSON.stringify(res.data, null, 2));
+        return res;
+      },
+      (err) => {
+        console.error(`[API ERROR] ${err.response?.status} ${err.config?.url}`, err.response?.data);
+        return Promise.reject(err);
+      }
+    );
   }
 
   private handleError(error: unknown): never {
@@ -104,76 +119,6 @@ export class CyphersAPI {
       const response = await this.client.get('/cy/ranking/ratingpoint', {
         params: { offset, limit },
       });
-      return response.data;
-    } catch (error) {
-      this.handleError(error);
-    }
-  }
-
-  async getCharacterRanking(
-    characterId: string,
-    rankingType: string = 'winCount',
-    offset: number = 0,
-    limit: number = 10
-  ): Promise<RankingResponse> {
-    try {
-      const response = await this.client.get(`/cy/ranking/characters/${characterId}/${rankingType}`, {
-        params: { offset, limit },
-      });
-      return response.data;
-    } catch (error) {
-      this.handleError(error);
-    }
-  }
-
-  async getTsjRanking(
-    tsjType: string,
-    offset: number = 0,
-    limit: number = 10
-  ): Promise<RankingResponse> {
-    try {
-      const response = await this.client.get(`/cy/ranking/tsj/${tsjType}`, {
-        params: { offset, limit },
-      });
-      return response.data;
-    } catch (error) {
-      this.handleError(error);
-    }
-  }
-
-  // Item APIs
-  async searchItems(
-    itemName?: string,
-    slotCode?: string,
-    rarityCode?: string,
-    limit: number = 10
-  ): Promise<ItemSearchResponse> {
-    try {
-      const params: Record<string, string | number> = { limit };
-      if (itemName) params.itemName = itemName;
-      if (slotCode) params.slotCode = slotCode;
-      if (rarityCode) params.rarityCode = rarityCode;
-
-      const response = await this.client.get('/cy/battleitems', { params });
-      return response.data;
-    } catch (error) {
-      this.handleError(error);
-    }
-  }
-
-  async getItemDetail(itemId: string): Promise<BattleItem> {
-    try {
-      const response = await this.client.get(`/cy/battleitems/${itemId}`);
-      return response.data;
-    } catch (error) {
-      this.handleError(error);
-    }
-  }
-
-  // Character APIs
-  async getCharacters(): Promise<CharacterListResponse> {
-    try {
-      const response = await this.client.get('/cy/characters');
       return response.data;
     } catch (error) {
       this.handleError(error);

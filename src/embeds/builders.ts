@@ -1,36 +1,12 @@
 import { EmbedBuilder, Colors } from 'discord.js';
 import type {
   PlayerInfo,
-  PlayerSearchRow,
   MatchRow,
   MatchDetail,
   MatchPlayer,
   RankingRow,
-  BattleItem,
-  Character,
 } from '../types/cyphers.js';
 import { GAME_TYPES } from '../types/cyphers.js';
-
-export function createPlayerSearchEmbed(players: PlayerSearchRow[]): EmbedBuilder {
-  const embed = new EmbedBuilder()
-    .setTitle('🔍 플레이어 검색 결과')
-    .setColor(Colors.Blue)
-    .setTimestamp();
-
-  if (players.length === 0) {
-    embed.setDescription('검색 결과가 없습니다.');
-    return embed;
-  }
-
-  const description = players
-    .map((player, index) => `**${index + 1}.** ${player.nickname} (Lv.${player.grade})`)
-    .join('\n');
-
-  embed.setDescription(description);
-  embed.setFooter({ text: `총 ${players.length}명의 플레이어를 찾았습니다.` });
-
-  return embed;
-}
 
 export function createPlayerInfoEmbed(player: PlayerInfo): EmbedBuilder {
   const embed = new EmbedBuilder()
@@ -40,7 +16,7 @@ export function createPlayerInfoEmbed(player: PlayerInfo): EmbedBuilder {
 
   embed.addFields(
     { name: '레벨', value: `${player.grade}`, inline: true },
-    { name: '티어', value: player.tierName || '없음', inline: true },
+    { name: '티어', value: player.tierName || '언랭크', inline: true },
     { name: '클랜', value: player.clanName || '없음', inline: true }
   );
 
@@ -51,25 +27,31 @@ export function createPlayerInfoEmbed(player: PlayerInfo): EmbedBuilder {
     );
   }
 
-  if (player.records && player.records.length > 0) {
-    const recordsText = player.records
-      .map((record) => {
-        const gameType = GAME_TYPES[record.gameTypeId] || record.gameTypeId;
-        const total = record.winCount + record.loseCount + record.stopCount;
-        const winRate = total > 0 ? ((record.winCount / total) * 100).toFixed(1) : '0.0';
-        return `**${gameType}**: ${record.winCount}승 ${record.loseCount}패 ${record.stopCount}중단 (${winRate}%)`;
-      })
-      .join('\n');
+  const ratingRecord = player.records?.find((record) => record.gameTypeId === 'rating');
+  if (ratingRecord) {
+    const total = ratingRecord.winCount + ratingRecord.loseCount + ratingRecord.stopCount;
+    const winRate = total > 0 ? ((ratingRecord.winCount / total) * 100).toFixed(1) : '0.0';
+    const recordText =
+      `**공식전**: ${ratingRecord.winCount}승 ${ratingRecord.loseCount}패 ` +
+      `${ratingRecord.stopCount}중단 (${winRate}%)`;
 
-    embed.addFields({ name: '전적', value: recordsText || '기록 없음' });
+    embed.addFields({ name: '전적', value: recordText });
+  } else {
+    embed.addFields({ name: '전적', value: '공식전 기록 없음' });
   }
 
   return embed;
 }
 
-export function createMatchListEmbed(matches: MatchRow[], nickname: string): EmbedBuilder {
+export function createMatchListEmbed(
+  matches: MatchRow[],
+  nickname: string,
+  gameTypeId?: string
+): EmbedBuilder {
+  const isNormalGame = gameTypeId === 'normal';
+  const gameTypeName = gameTypeId ? GAME_TYPES[gameTypeId] || gameTypeId : '';
   const embed = new EmbedBuilder()
-    .setTitle(`🎮 ${nickname}의 최근 매칭 기록`)
+    .setTitle(`🎮 ${nickname}의 최근 ${gameTypeName} 기록`)
     .setColor(Colors.Purple)
     .setTimestamp();
 
@@ -80,65 +62,117 @@ export function createMatchListEmbed(matches: MatchRow[], nickname: string): Emb
 
   const description = matches
     .map((match, index) => {
-      const result = match.playInfo.result === 'win' ? '✅ 승리' : '❌ 패배';
-      const gameType = GAME_TYPES[match.gameTypeId] || match.gameTypeId;
-      const character = match.playCharacter?.characterName || '알 수 없음';
-      return `**${index + 1}.** ${result} | ${gameType} | ${character} | ${match.map.name}`;
+      const character = match.playInfo.characterName || '알 수 없음';
+      const level = match.playInfo.level || '?';
+      const kda = `${match.playInfo.killCount}/${match.playInfo.deathCount}/${match.playInfo.assistCount}`;
+      const partyInfo = match.playInfo.partyUserCount > 1 ? `${match.playInfo.partyUserCount}인` : '솔로';
+      const aceTag = match.playInfo.aceInfo?.name === 'ACE' ? ' [ACE]' : match.playInfo.aceInfo?.name === 'JOKER' ? ' [JOKER]' : '';
+      if (isNormalGame) {
+        return `\`${index + 1}.\` **${character}** Lv.${level} | KDA: ${kda} | ${partyInfo}${aceTag}\n└ ${match.map.name}`;
+      }
+      const result = match.playInfo.result === 'win' ? '🟢 승리' : '🔴 패배';
+      return `\`${index + 1}.\` ${result} **${character}** Lv.${level} | KDA: ${kda} | ${partyInfo}${aceTag}\n└ ${match.map.name}`;
     })
     .join('\n');
 
   embed.setDescription(description);
-  embed.setFooter({ text: `최근 ${matches.length}경기` });
+  embed.setFooter({ text: `최근 ${matches.length}경기 • 아래 메뉴에서 경기 선택 시 상세 정보 표시` });
 
   return embed;
 }
 
 export function createMatchDetailEmbed(match: MatchDetail): EmbedBuilder[] {
   const embeds: EmbedBuilder[] = [];
+  const isNormalGame = match.gameTypeId === 'normal';
+
+  const gameType = GAME_TYPES[match.gameTypeId] || match.gameTypeId;
+  const startTime = new Date(match.startTime).toLocaleString('ko-KR', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
   // Main match info
   const mainEmbed = new EmbedBuilder()
     .setTitle(`🎮 매칭 상세 정보`)
+    .setDescription(`**${gameType}** | ${match.map.name} | ${startTime}`)
     .setColor(Colors.Gold)
     .setTimestamp();
 
-  const gameType = GAME_TYPES[match.gameTypeId] || match.gameTypeId;
-  mainEmbed.addFields(
-    { name: '게임 타입', value: gameType, inline: true },
-    { name: '맵', value: match.map.name, inline: true },
-    { name: '매칭 ID', value: match.matchId.slice(0, 8) + '...', inline: true }
-  );
-
-  const startTime = new Date(match.startTime).toLocaleString('ko-KR');
-  const endTime = new Date(match.endTime).toLocaleString('ko-KR');
-  mainEmbed.addFields(
-    { name: '시작 시간', value: startTime, inline: true },
-    { name: '종료 시간', value: endTime, inline: true }
-  );
-
   embeds.push(mainEmbed);
 
-  // Player stats
+  // Player stats by team
   if (match.players && match.players.length > 0) {
-    const playersEmbed = new EmbedBuilder()
-      .setTitle('👥 플레이어 통계')
-      .setColor(Colors.Blurple);
+    // Sort players by team using teams info if available
+    const team1Players: MatchPlayer[] = [];
+    const team2Players: MatchPlayer[] = [];
 
-    const playersText = match.players
-      .slice(0, 10)
-      .map((player) => {
-        const info = player.playInfo;
-        return `**${player.nickname}** (${info.characterName})\n` +
-          `K/D/A: ${info.killCount}/${info.deathCount}/${info.assistCount} | ` +
-          `공격: ${info.attackPoint} | 피해: ${info.damagePoint}`;
-      })
-      .join('\n\n');
+    if (match.teams && match.teams.length >= 2) {
+      const team1Ids = new Set(match.teams[0].players);
+      match.players.forEach((p) => {
+        if (team1Ids.has(p.playerId)) {
+          team1Players.push(p);
+        } else {
+          team2Players.push(p);
+        }
+      });
+    } else {
+      // Fallback: split in half
+      const mid = Math.ceil(match.players.length / 2);
+      team1Players.push(...match.players.slice(0, mid));
+      team2Players.push(...match.players.slice(mid));
+    }
 
-    playersEmbed.setDescription(playersText || '플레이어 정보 없음');
-    embeds.push(playersEmbed);
+    const team1Result = match.teams?.[0]?.result === 'win' ? '🏆 승리' : '💀 패배';
+    const team2Result = match.teams?.[1]?.result === 'win' ? '🏆 승리' : '💀 패배';
+
+    // Team 1 embed
+    const team1Embed = new EmbedBuilder()
+      .setTitle(isNormalGame ? '팀 1' : `팀 1 ${team1Result}`)
+      .setColor(
+        isNormalGame ? Colors.Blurple : match.teams?.[0]?.result === 'win' ? Colors.Green : Colors.Red
+      );
+
+    const team1Text = formatTeamPlayers(team1Players);
+    team1Embed.setDescription(team1Text || '플레이어 정보 없음');
+    embeds.push(team1Embed);
+
+    // Team 2 embed
+    const team2Embed = new EmbedBuilder()
+      .setTitle(isNormalGame ? '팀 2' : `팀 2 ${team2Result}`)
+      .setColor(
+        isNormalGame ? Colors.Blurple : match.teams?.[1]?.result === 'win' ? Colors.Green : Colors.Red
+      );
+
+    const team2Text = formatTeamPlayers(team2Players);
+    team2Embed.setDescription(team2Text || '플레이어 정보 없음');
+    embeds.push(team2Embed);
   }
 
   return embeds;
+}
+
+function formatTeamPlayers(players: MatchPlayer[]): string {
+  return players
+    .map((player) => {
+      const info = player.playInfo;
+      const kda = `${info.killCount}/${info.deathCount}/${info.assistCount}`;
+      const kdaRatio =
+        info.deathCount === 0
+          ? (info.killCount + info.assistCount).toFixed(1)
+          : ((info.killCount + info.assistCount) / info.deathCount).toFixed(1);
+
+      const aceTag = info.aceInfo?.name === 'ACE' ? ' [ACE]' : info.aceInfo?.name === 'JOKER' ? ' [JOKER]' : '';
+
+      return (
+        `**${player.nickname}**${aceTag} (${info.characterName} Lv.${info.level})\n` +
+        `┣ KDA: **${kda}** (${kdaRatio})\n` +
+        `┣ 공격량: ${info.attackPoint.toLocaleString()} | 피해량: ${info.damagePoint.toLocaleString()}\n` +
+        `┗ 전투: ${info.battlePoint.toLocaleString()} | 시야: ${info.sightPoint.toLocaleString()}`
+      );
+    })
+    .join('\n\n');
 }
 
 export function createRankingEmbed(
@@ -185,90 +219,10 @@ export function createRankingEmbed(
   return embed;
 }
 
-export function createItemSearchEmbed(items: BattleItem[]): EmbedBuilder {
-  const embed = new EmbedBuilder()
-    .setTitle('🔧 아이템 검색 결과')
-    .setColor(Colors.Orange)
-    .setTimestamp();
-
-  if (items.length === 0) {
-    embed.setDescription('검색 결과가 없습니다.');
-    return embed;
-  }
-
-  const description = items
-    .map((item, index) => {
-      return `**${index + 1}.** ${item.itemName}\n` +
-        `슬롯: ${item.slotName} | 등급: ${item.rarityName}`;
-    })
-    .join('\n\n');
-
-  embed.setDescription(description);
-  embed.setFooter({ text: `총 ${items.length}개의 아이템` });
-
-  return embed;
-}
-
-export function createItemDetailEmbed(item: BattleItem): EmbedBuilder {
-  const embed = new EmbedBuilder()
-    .setTitle(`🔧 ${item.itemName}`)
-    .setColor(getRarityColor(item.rarityCode))
-    .setTimestamp();
-
-  embed.addFields(
-    { name: '슬롯', value: item.slotName, inline: true },
-    { name: '등급', value: item.rarityName, inline: true },
-    { name: '시즌', value: item.seasonName || '없음', inline: true }
-  );
-
-  if (item.explain) {
-    embed.addFields({ name: '설명', value: item.explain });
-  }
-
-  if (item.explainDetail) {
-    embed.addFields({ name: '상세 설명', value: item.explainDetail.slice(0, 1024) });
-  }
-
-  return embed;
-}
-
-export function createCharacterListEmbed(characters: Character[], page: number = 1): EmbedBuilder {
-  const embed = new EmbedBuilder()
-    .setTitle('🎭 캐릭터 목록')
-    .setColor(Colors.Aqua)
-    .setTimestamp();
-
-  if (characters.length === 0) {
-    embed.setDescription('캐릭터 데이터가 없습니다.');
-    return embed;
-  }
-
-  const description = characters
-    .map((char, index) => `**${index + 1}.** ${char.characterName}`)
-    .join('\n');
-
-  embed.setDescription(description);
-  embed.setFooter({ text: `총 ${characters.length}명의 캐릭터 | 페이지 ${page}` });
-
-  return embed;
-}
-
 export function createErrorEmbed(message: string): EmbedBuilder {
   return new EmbedBuilder()
     .setTitle('❌ 오류')
     .setDescription(message)
     .setColor(Colors.Red)
     .setTimestamp();
-}
-
-function getRarityColor(rarityCode: string): number {
-  const colors: Record<string, number> = {
-    common: Colors.Grey,
-    uncommon: Colors.Green,
-    rare: Colors.Blue,
-    unique: Colors.Purple,
-    epic: Colors.Gold,
-    legendary: Colors.Orange,
-  };
-  return colors[rarityCode.toLowerCase()] || Colors.Default;
 }
